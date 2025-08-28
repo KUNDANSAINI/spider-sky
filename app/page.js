@@ -4,18 +4,18 @@ import { useEffect, useRef, useState } from "react";
 export default function GameCanvas() {
   const canvasRef = useRef(null);
 
-  // HUD ke liye React state
+  // HUD states
   const [score, setScore] = useState(0);
   const [best, setBest] = useState(0);
   const [lives, setLives] = useState(3);
   const [state, setState] = useState("MENU");
 
-  // Refs (real-time values)
+  // Refs
   const scoreRef = useRef(0);
   const livesRef = useRef(3);
   const stateRef = useRef("MENU");
 
-  // 🔊 Sounds
+  // Sounds
   const hitSound = useRef(null);
   const gameOverSound = useRef(null);
   const startSound = useRef(null);
@@ -46,6 +46,9 @@ export default function GameCanvas() {
     let obstacles = [];
     let keys = {};
     let running = true;
+
+    // Touch control vars
+    let touchStartX = null;
 
     for (let i = 0; i < 100; i++) {
       stars.push({
@@ -87,13 +90,12 @@ export default function GameCanvas() {
         ctx.fill();
         ctx.closePath();
 
-        let speedMultiplier = 1.5 + scoreRef.current * 0.05;
+        let speedMultiplier = 1.5 + scoreRef.current * 0.02;
         o.y += o.baseSpeed * speedMultiplier;
 
         if (o.y - o.r > H) {
           obstacles.splice(i, 1);
           scoreRef.current++;
-          // sirf kabhi kabhi update karo (smooth HUD)
           if (scoreRef.current % 5 === 0) setScore(scoreRef.current);
         }
 
@@ -126,12 +128,16 @@ export default function GameCanvas() {
         drawObstacles();
 
         let speedMultiplier = 1.5 + Math.log2(scoreRef.current + 1) * 0.2;
+
+        // Keyboard
         if (keys["ArrowLeft"] || keys["a"]) player.x -= 6 * speedMultiplier;
         if (keys["ArrowRight"] || keys["d"]) player.x += 6 * speedMultiplier;
 
+        // Clamp
         if (player.x - player.r < 0) player.x = player.r;
         if (player.x + player.r > W) player.x = W - player.r;
 
+        // Spawn obstacle
         if (Math.random() < 0.03) {
           obstacles.push({
             x: Math.random() * (W - 40) + 20,
@@ -144,30 +150,45 @@ export default function GameCanvas() {
       requestAnimationFrame(loop);
     }
 
+    // Keyboard
     window.addEventListener("keydown", (e) => {
       keys[e.key] = true;
-      if (e.key === "r" && stateRef.current === "OVER") {
-        startSound.current?.play();
-        bgSound.current?.play();
-        scoreRef.current = 0;
-        setScore(0);
-        livesRef.current = 3;
-        setLives(3);
-        stateRef.current = "PLAY";
-        setState("PLAY");
-      }
-      if (e.key === "Enter" && stateRef.current === "MENU") {
-        startSound.current?.play();
-        bgSound.current?.play();
-        scoreRef.current = 0;
-        setScore(0);
-        livesRef.current = 3;
-        setLives(3);
-        stateRef.current = "PLAY";
-        setState("PLAY");
-      }
+      if (e.key === "r" && stateRef.current === "OVER") startGame();
+      if (e.key === "Enter" && stateRef.current === "MENU") startGame();
     });
     window.addEventListener("keyup", (e) => (keys[e.key] = false));
+
+    // Touch Controls
+    canvas.addEventListener("touchstart", (e) => {
+      touchStartX = e.touches[0].clientX;
+    });
+
+    canvas.addEventListener("touchmove", (e) => {
+      if (!touchStartX) return;
+      let touchX = e.touches[0].clientX;
+      let deltaX = touchX - touchStartX;
+      player.x += deltaX * 0.3; // sensitivity
+      touchStartX = touchX;
+
+      // Clamp
+      if (player.x - player.r < 0) player.x = player.r;
+      if (player.x + player.r > W) player.x = W - player.r;
+    });
+
+    canvas.addEventListener("touchend", () => {
+      touchStartX = null;
+    });
+
+    function startGame() {
+      startSound.current?.play();
+      bgSound.current?.play();
+      scoreRef.current = 0;
+      setScore(0);
+      livesRef.current = 3;
+      setLives(3);
+      stateRef.current = "PLAY";
+      setState("PLAY");
+    }
 
     loop();
     return () => {

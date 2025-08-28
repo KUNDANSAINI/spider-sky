@@ -1,103 +1,225 @@
-import Image from "next/image";
+"use client";
+import { useEffect, useRef, useState } from "react";
 
-export default function Home() {
+export default function GameCanvas() {
+  const canvasRef = useRef(null);
+
+  // HUD ke liye React state
+  const [score, setScore] = useState(0);
+  const [best, setBest] = useState(0);
+  const [lives, setLives] = useState(3);
+  const [state, setState] = useState("MENU");
+
+  // Refs (real-time values)
+  const scoreRef = useRef(0);
+  const livesRef = useRef(3);
+  const stateRef = useRef("MENU");
+
+  // 🔊 Sounds
+  const hitSound = useRef(null);
+  const gameOverSound = useRef(null);
+  const startSound = useRef(null);
+  const bgSound = useRef(null);
+
+  useEffect(() => {
+    const savedBest = localStorage.getItem("bestScore");
+    if (savedBest) setBest(parseInt(savedBest, 10));
+
+    hitSound.current = new Audio("/sounds/hit.wav");
+    gameOverSound.current = new Audio("/sounds/gameover.wav");
+    startSound.current = new Audio("/sounds/start.wav");
+
+    bgSound.current = new Audio("/sounds/bg-loop.mp3");
+    bgSound.current.loop = true;
+    bgSound.current.volume = 0.3;
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+
+    let W = (canvas.width = canvas.parentElement.clientWidth);
+    let H = (canvas.height = canvas.parentElement.clientHeight);
+
+    let stars = [];
+    let player = { x: W / 2, y: H - 100, r: 12 };
+    let obstacles = [];
+    let keys = {};
+    let running = true;
+
+    for (let i = 0; i < 100; i++) {
+      stars.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        size: Math.random() > 0.7 ? 2 : 1,
+        speed: 0.5 + Math.random() * 1.5,
+      });
+    }
+
+    function drawBackground() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = "white";
+      stars.forEach((s) => {
+        ctx.globalAlpha = 0.6 + Math.sin(Date.now() * 0.001 + s.x) * 0.4;
+        ctx.fillRect(s.x, s.y, s.size, s.size);
+        s.y += s.speed;
+        if (s.y > H) s.y = -2;
+      });
+      ctx.globalAlpha = 1;
+    }
+
+    function drawPlayer() {
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
+      ctx.fillStyle = "#4ef1ff";
+      ctx.shadowColor = "#4ef1ff";
+      ctx.shadowBlur = 20;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.closePath();
+    }
+
+    function drawObstacles() {
+      obstacles.forEach((o, i) => {
+        ctx.beginPath();
+        ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,255,255,0.2)";
+        ctx.fill();
+        ctx.closePath();
+
+        let speedMultiplier = 1.5 + scoreRef.current * 0.05;
+        o.y += o.baseSpeed * speedMultiplier;
+
+        if (o.y - o.r > H) {
+          obstacles.splice(i, 1);
+          scoreRef.current++;
+          // sirf kabhi kabhi update karo (smooth HUD)
+          if (scoreRef.current % 5 === 0) setScore(scoreRef.current);
+        }
+
+        // Collision
+        let dx = player.x - o.x;
+        let dy = player.y - o.y;
+        let dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < player.r + o.r) {
+          obstacles.splice(i, 1);
+          hitSound.current?.play();
+          livesRef.current -= 1;
+          setLives(livesRef.current);
+
+          if (livesRef.current <= 0) {
+            gameOverSound.current?.play();
+            bgSound.current?.pause();
+            stateRef.current = "OVER";
+            setState("OVER");
+          }
+        }
+      });
+    }
+
+    function loop() {
+      if (!running) return;
+      drawBackground();
+
+      if (stateRef.current === "PLAY") {
+        drawPlayer();
+        drawObstacles();
+
+        let speedMultiplier = 1.5 + Math.log2(scoreRef.current + 1) * 0.2;
+        if (keys["ArrowLeft"] || keys["a"]) player.x -= 6 * speedMultiplier;
+        if (keys["ArrowRight"] || keys["d"]) player.x += 6 * speedMultiplier;
+
+        if (player.x - player.r < 0) player.x = player.r;
+        if (player.x + player.r > W) player.x = W - player.r;
+
+        if (Math.random() < 0.03) {
+          obstacles.push({
+            x: Math.random() * (W - 40) + 20,
+            y: -20,
+            r: 25,
+            baseSpeed: 2,
+          });
+        }
+      }
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener("keydown", (e) => {
+      keys[e.key] = true;
+      if (e.key === "r" && stateRef.current === "OVER") {
+        startSound.current?.play();
+        bgSound.current?.play();
+        scoreRef.current = 0;
+        setScore(0);
+        livesRef.current = 3;
+        setLives(3);
+        stateRef.current = "PLAY";
+        setState("PLAY");
+      }
+      if (e.key === "Enter" && stateRef.current === "MENU") {
+        startSound.current?.play();
+        bgSound.current?.play();
+        scoreRef.current = 0;
+        setScore(0);
+        livesRef.current = 3;
+        setLives(3);
+        stateRef.current = "PLAY";
+        setState("PLAY");
+      }
+    });
+    window.addEventListener("keyup", (e) => (keys[e.key] = false));
+
+    loop();
+    return () => {
+      running = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (score > best) {
+      setBest(score);
+      localStorage.setItem("bestScore", score.toString());
+    }
+  }, [score]);
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              app/page.js
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <div className="relative w-full lg:max-w-2xl mx-auto h-screen overflow-hidden">
+      <canvas ref={canvasRef} className="block w-full h-full"></canvas>
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+      {/* HUD */}
+      {state === "PLAY" && (
+        <div className="absolute top-5 left-0 justify-between w-full flex gap-6 text-white font-semibold text-lg px-6">
+          <span>Score {score}</span>
+          <span>Best {best}</span>
+          <span>Lives {lives}</span>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+      )}
+
+      {/* Menu / Game Over */}
+      {state !== "PLAY" && (
+        <div className="absolute inset-0 bg-black/60 flex flex-col justify-center items-center text-white">
+          <h1 className="text-4xl font-bold">
+            {state === "MENU" ? "Spider Sky" : "Game Over"}
+          </h1>
+          {state === "OVER" && <p className="text-lg">Score: {score}</p>}
+          <p className="text-lg">Best: {best}</p>
+          <button
+            onClick={() => {
+              startSound.current?.play();
+              bgSound.current?.play();
+              scoreRef.current = 0;
+              setScore(0);
+              livesRef.current = 3;
+              setLives(3);
+              stateRef.current = "PLAY";
+              setState("PLAY");
+            }}
+            className="mt-4 px-10 py-3 text-xl font-semibold rounded-2xl bg-blue-500 shadow-xl hover:scale-105 transition-all"
+          >
+            {state === "MENU" ? "Start" : "Restart"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
